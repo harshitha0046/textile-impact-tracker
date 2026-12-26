@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Dashboard | Textile Impact Tracker</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body class="dashboard-body">
+
+    <div class="dashboard-wrapper">
+
+        <!-- SIDEBAR -->
+
+        <aside class="sidebar" id="sidebar">
+
+            <div class="sidebar-brand">
+                <h4>♻ Textile Impact</h4>
+                <small>Tracker</small>
+            </div>
+
+            <div class="sidebar-menu">
+
+                <a href="#" class="nav-link active" data-page="dashboard">▦ Dashboard</a>
+
+                <a href="#" class="nav-link" data-page="production">▤ Production</a>
+
+                <a href="#" class="nav-link" data-page="textile-collection">Textile Collection</a>
+
+                <a href="#" class="nav-link" data-page="textile-sorting">Textile Sorting </a>
+
+                <a href="#" class="nav-link" data-page="schools">▣ School Distribution</a>
+
+                <a href="#" class="nav-link" data-page="vendors">▣ Vendor Distribution</a>
+
+                 <a href="#" class="nav-link" data-page="corporate">▣ Corporate Sales</a>
+
+                 <a href="#" class="nav-link" data-page="sales">₹ Sales & Revenue</a>
+
+                 <a href="#" class="nav-link" data-page="social">♥ Social Impact</a>
+
+                 <a href="#" class="nav-link" data-page="environment">♻ Environmental Impact</a>
+
+                 <a href="#" class="nav-link" data-page="feedback">✉ Feedback</a>
+
+                <a href="#" class="nav-link" data-page="reports">▥ Reports & Analytics</a>
+
+    <div class="sidebar-divider"></div>
+
+    <a href="#" class="nav-link admin-only" data-page="users">♙ User Management</a>
+
+    <a href="#" class="nav-link admin-only" data-page="activity">◷ Activity History</a>
+
+            </div>
+
+            <div class="sidebar-bottom">
+
+                <button id="logoutButton" class="logout-button">
+                    ↪ Logout
+                </button>
+
+            </div>
+
+        </aside>
+
+
+        <!-- MAIN CONTENT -->
+
+        <main class="main-content">
+
+            <!-- TOPBAR -->
+
+            <header class="topbar">
+
+                <div>
+                    <h4>Dashboard</h4>
+                    <p>Welcome to Textile Impact Tracker</p>
+                </div>
+
+                <div class="profile-info">
+
+                    <div class="profile-avatar">A</div>
+
+                    <div>
+                        <strong id="userName">Administrator</strong>
+                        <small id="userRole">Administrator</small>
+                    </div>
+
+                </div>
+
+            </header>
+
+
+            <!-- DASHBOARD CONTENT -->
+
+            <section class="dashboard-content" id="pageContent">
+
+                <div class="dashboard-heading">
+
+                    <div>
+                        <h2>Overview</h2>
+                        <p>Monitor your organization's performance and impact.</p>
+                    </div>
+
+                    <span class="live-status">
+                        ● Connected
+                    </span>
+
+                </div>
+
+
+                <!-- STATISTICS -->
+
+                <div class="stats-grid">
+
+                    <div class="stat-card">
+                        <div class="stat-icon">📦</div>
+                        <p>Total Products Produced</p>
+                        <h3 id="totalProduced">—</h3>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-icon">🚚</div>
+                        <p>Total Products Distributed</p>
+                        <h3 id="totalDistributed">—</h3>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-icon">🛍️</div>
+                        <p>Total Products Sold</p>
+                        <h3 id="totalSold">—</h3>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-icon">₹</div>
+                        <p>Total Revenue</p>
+                        <h3 id="totalRevenue">—</h3>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-icon">♻</div>
+                        <p>Textile Material Reused</p>
+                        <h3 id="totalMaterial">—</h3>
+                    </div>
+
+                    <div class="stat-card">
+                        <div class="stat-icon">🌱</div>
+                        <p>Plastic Bags Replaced</p>
+                        <h3 id="plasticReplaced">—</h3>
+                    </div>
+
+                </div>
+
+
+                <!-- CHARTS -->
+
+                <div class="charts-grid">
+
+                    <div class="chart-card">
+
+                        <h5>Monthly Production</h5>
+
+                        <canvas id="productionChart"></canvas>
+
+                    </div>
+
+
+                    <div class="chart-card">
+
+                        <h5>Distribution by Channel</h5>
+
+                        <canvas id="distributionChart"></canvas>
+
+                    </div>
+
+
+                    <div class="chart-card">
+
+                        <h5>Monthly Revenue</h5>
+
+                        <canvas id="revenueChart"></canvas>
+
+                    </div>
+
+
+                    <div class="chart-card">
+
+                        <h5>Environmental Impact</h5>
+
+                        <canvas id="environmentChart"></canvas>
+
+                    </div>
+
+                </div>
+
+
+                <div class="dashboard-footer">
+                    Textile Impact Tracker © 2026
+                </div>
+
+            </section>
+
+        </main>
+
+    </div>
+
+
+    <!-- LIBRARIES -->
+
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <script src="js/supabase-config.js"></script>
+
+    <script src="js/permissions.js"></script>
+
+    <script src="js/dashboard.js"></script>
+
+    <script src="js/production.js"></script>
+
+    <script src="js/distribution.js"></script>
+
+    <script src="js/impact-modules.js"></script>
+
+    <script src="js/textile-management.js"></script>
+
+    <script src="js/app.js"></script>
+
+</body>
+</html>
