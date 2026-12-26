@@ -3,9 +3,7 @@
 // ==========================================
 
 let productionRecords = [];
-let productionMaterialBatches = [];
 let editingProductionId = null;
-let editingMaterialAllocations = [];
 
 // ==========================================
 // DISPLAY PRODUCTION MANAGEMENT PAGE
@@ -138,54 +136,6 @@ async function renderProductionPage(content) {
                         </select>
                     </div>
 
-                    <!-- MATERIAL SOURCE ALLOCATION -->
-
-                    <div class="col-12 mt-4">
-                        <div class="d-flex justify-content-between
-                            align-items-center flex-wrap gap-2">
-
-                            <div>
-                                <h6 class="mb-1">Material Source Allocation</h6>
-                                <small class="text-muted">
-                                    Search and select the sorting batches
-                                    used for this production.
-                                </small>
-                            </div>
-
-                            <button type="button"
-                                class="btn btn-outline-primary btn-sm"
-                                id="addMaterialBatchButton">
-                                + Add Batch
-                            </button>
-                        </div>
-
-                        <div id="materialAllocationContainer"
-                            class="mt-3">
-                        </div>
-
-                        <div class="mt-3 p-3 rounded border">
-                            <div class="d-flex justify-content-between">
-                                <strong>Total Allocated Material</strong>
-                                <strong id="allocatedMaterialTotal">
-                                    0.00 kg
-                                </strong>
-                            </div>
-
-                            <div class="d-flex justify-content-between mt-2">
-                                <span>Material Required</span>
-                                <span id="requiredMaterialTotal">
-                                    0.00 kg
-                                </span>
-                            </div>
-
-                            <div id="allocationValidationMessage"
-                                class="mt-2 small"
-                                aria-live="polite">
-                                Add sorting batches to allocate material.
-                            </div>
-                        </div>
-                    </div>
-
                     <div class="col-md-12">
                         <label for="productionRemarks" class="form-label">
                             Remarks
@@ -313,35 +263,7 @@ async function renderProductionPage(content) {
     document.getElementById("productionTableBody")
         .addEventListener("click", handleProductionActions);
 
-    document.getElementById("addMaterialBatchButton")
-        .addEventListener("click", () => addMaterialAllocationRow());
-
-    const allocationContainer = document.getElementById(
-        "materialAllocationContainer"
-    );
-
-    allocationContainer.addEventListener(
-        "click",
-        handleAllocationActions
-    );
-
-    allocationContainer.addEventListener(
-        "input",
-        handleAllocationInput
-    );
-
-    allocationContainer.addEventListener(
-        "focusout",
-        handleAllocationFocusOut
-    );
-
-    document.getElementById("materialUsed")
-        .addEventListener("input", updateAllocationTotals);
-
     await loadProductionRecords();
-    await loadProductionMaterialBatches();
-
-    addMaterialAllocationRow();
 }
 
 // ==========================================
@@ -399,552 +321,6 @@ async function loadProductionRecords() {
         `;
     }
 }
-
-// ==========================================
-// LOAD SORTING BATCHES AND MATERIAL USAGE
-// ==========================================
-
-async function loadProductionMaterialBatches() {
-    const message = document.getElementById(
-        "allocationValidationMessage"
-    );
-
-    try {
-        const { data: batches, error: batchError } =
-            await supabaseClient
-                .from("textile_sorting_records")
-                .select(`
-                    id,
-                    collection_id,
-                    batch_code,
-                    sorting_date,
-                    clothing_category,
-                    material_type,
-                    condition,
-                    input_weight_kg,
-                    recoverable_weight_kg,
-                    unusable_weight_kg
-                `)
-                .order("sorting_date", { ascending: false });
-
-        if (batchError) throw batchError;
-
-        const { data: usages, error: usageError } =
-            await supabaseClient
-                .from("production_material_usage")
-                .select(`
-                    id,
-                    production_record_id,
-                    sorting_record_id,
-                    textile_used_kg
-                `);
-
-        if (usageError) throw usageError;
-
-        productionMaterialBatches = (batches || []).map(batch => {
-            const used = (usages || [])
-                .filter(item =>
-                    item.sorting_record_id === batch.id
-                )
-                .reduce((sum, item) =>
-                    sum + Number(item.textile_used_kg || 0), 0);
-
-            return {
-                ...batch,
-                totalUsed: used
-            };
-        });
-
-        refreshMaterialAllocationRows();
-
-        if (productionMaterialBatches.length === 0 && message) {
-            message.className = "mt-2 small text-warning";
-            message.textContent =
-                "No sorting batches found. Add sorting records before production.";
-        }
-
-    } catch (error) {
-        console.error("Material batch loading error:", error);
-
-        if (message) {
-            message.className = "mt-2 small text-danger";
-            message.textContent =
-                "Unable to load sorting batches: " + error.message;
-        }
-    }
-}
-
-// ==========================================
-// GET BATCH CODE
-// ==========================================
-
-function getBatchCode(batch) {
-    return batch.batch_code || "Missing batch number";
-}
-
-// ==========================================
-// BATCH DISPLAY NAME
-// ==========================================
-
-function getBatchDisplayName(batch) {
-    return [
-        getBatchCode(batch),
-        batch.clothing_category || "Unspecified category",
-        batch.material_type || "Unspecified material",
-        batch.condition || "Unspecified condition"
-    ].join(" | ");
-}
-
-// ==========================================
-// GET AVAILABLE WEIGHT FOR A BATCH
-// ==========================================
-
-function getAvailableBatchWeight(batchId) {
-    const batch = productionMaterialBatches.find(
-        item => item.id === batchId
-    );
-
-    if (!batch) return 0;
-
-    let usedWeight = Number(batch.totalUsed || 0);
-
-    // When editing, exclude the current record's old allocations.
-    if (editingProductionId) {
-        const currentUsage = editingMaterialAllocations
-            .filter(item => item.sorting_record_id === batchId)
-            .reduce((sum, item) =>
-                sum + Number(item.textile_used_kg || 0), 0);
-
-        usedWeight -= currentUsage;
-    }
-
-    return Math.max(
-        0,
-        Number(batch.recoverable_weight_kg || 0) - usedWeight
-    );
-}
-
-// ==========================================
-// ADD MATERIAL ALLOCATION ROW
-// ==========================================
-
-function addMaterialAllocationRow(batchId = "", weight = "") {
-    const container = document.getElementById(
-        "materialAllocationContainer"
-    );
-
-    if (!container) return;
-
-    const row = document.createElement("div");
-
-    row.className =
-        "row g-2 align-items-end mb-3 material-allocation-row";
-
-    row.innerHTML = `
-        <div class="col-md-7 position-relative">
-            <label class="form-label">Search Sorting Batch</label>
-
-            <input type="text"
-                class="form-control material-batch-search"
-                placeholder="Type batch ID, category or material..."
-                autocomplete="off">
-
-            <input type="hidden"
-                class="material-batch-id">
-
-            <div class="list-group material-batch-suggestions"
-                style="
-                    display:none;
-                    position:absolute;
-                    top:100%;
-                    left:12px;
-                    right:12px;
-                    z-index:1000;
-                    max-height:220px;
-                    overflow-y:auto;
-                ">
-            </div>
-        </div>
-
-        <div class="col-md-3">
-            <label class="form-label">Material Used (kg)</label>
-
-            <input type="number"
-                class="form-control material-batch-weight"
-                min="0.01"
-                step="0.01"
-                value="${escapeProductionHTML(weight)}"
-                placeholder="Enter kg">
-        </div>
-
-        <div class="col-md-2">
-            <button type="button"
-                class="btn btn-outline-danger w-100 remove-material-row">
-                Remove
-            </button>
-        </div>
-
-        <div class="col-12">
-            <small class="text-muted batch-availability">
-                Search and select a sorting batch.
-            </small>
-        </div>
-    `;
-
-    container.appendChild(row);
-
-    if (batchId) {
-        const batch = productionMaterialBatches.find(
-            item => item.id === batchId
-        );
-
-        if (batch) {
-            row.querySelector(".material-batch-search").value =
-                getBatchDisplayName(batch);
-
-            row.querySelector(".material-batch-id").value =
-                batch.id;
-        }
-    }
-
-    updateAllocationRowAvailability(row);
-    updateAllocationTotals();
-}
-
-// ==========================================
-// SEARCH SORTING BATCHES
-// ==========================================
-
-function searchMaterialBatches(row) {
-    const input = row.querySelector(".material-batch-search");
-
-    const hidden = row.querySelector(".material-batch-id");
-
-    const suggestions = row.querySelector(
-        ".material-batch-suggestions"
-    );
-
-    const search = input.value.trim().toLowerCase();
-
-    // Typing a new value clears the previous selection.
-    hidden.value = "";
-
-    updateAllocationRowAvailability(row);
-    updateAllocationTotals();
-
-    if (!search) {
-        suggestions.style.display = "none";
-        suggestions.innerHTML = "";
-        return;
-    }
-
-    const matches = productionMaterialBatches.filter(batch => {
-        const available = getAvailableBatchWeight(batch.id);
-
-        const searchableText = [
-            batch.id,
-            getBatchCode(batch),
-            batch.clothing_category,
-            batch.material_type,
-            batch.condition,
-            batch.sorting_date
-        ].join(" ").toLowerCase();
-
-        return searchableText.includes(search) && available > 0;
-    });
-
-    suggestions.innerHTML = "";
-
-    if (matches.length === 0) {
-        const empty = document.createElement("div");
-
-        empty.className = "list-group-item text-muted";
-        empty.textContent =
-            "No available matching batches found.";
-
-        suggestions.appendChild(empty);
-
-    } else {
-        matches.forEach(batch => {
-            const button = document.createElement("button");
-
-            button.type = "button";
-            button.className =
-                "list-group-item list-group-item-action";
-
-            const available = getAvailableBatchWeight(batch.id);
-
-            button.textContent =
-                `${getBatchDisplayName(batch)} | Available: ${available.toFixed(2)} kg`;
-
-            // Prevent the input losing focus before selection.
-            button.addEventListener("mousedown", event => {
-                event.preventDefault();
-            });
-
-            button.addEventListener("click", () => {
-                input.value = getBatchDisplayName(batch);
-                hidden.value = batch.id;
-
-                suggestions.style.display = "none";
-
-                updateAllocationRowAvailability(row);
-                updateAllocationTotals();
-            });
-
-            suggestions.appendChild(button);
-        });
-    }
-
-    suggestions.style.display = "block";
-}
-
-// ==========================================
-// ALLOCATION INPUT EVENTS
-// ==========================================
-
-function handleAllocationInput(event) {
-    const row = event.target.closest(
-        ".material-allocation-row"
-    );
-
-    if (!row) return;
-
-    if (event.target.classList.contains("material-batch-search")) {
-        searchMaterialBatches(row);
-        return;
-    }
-
-    if (event.target.classList.contains("material-batch-weight")) {
-        updateAllocationTotals();
-    }
-}
-
-// ==========================================
-// HIDE SEARCH SUGGESTIONS
-// ==========================================
-
-function handleAllocationFocusOut(event) {
-    if (!event.target.classList.contains("material-batch-search")) {
-        return;
-    }
-
-    const row = event.target.closest(
-        ".material-allocation-row"
-    );
-
-    if (!row) return;
-
-    setTimeout(() => {
-        const suggestions = row.querySelector(
-            ".material-batch-suggestions"
-        );
-
-        if (suggestions) {
-            suggestions.style.display = "none";
-        }
-    }, 180);
-}
-
-// ==========================================
-// REMOVE MATERIAL ALLOCATION ROW
-// ==========================================
-
-function handleAllocationActions(event) {
-    const button = event.target.closest(
-        ".remove-material-row"
-    );
-
-    if (!button) return;
-
-    const row = button.closest(
-        ".material-allocation-row"
-    );
-
-    if (row) row.remove();
-
-    updateAllocationTotals();
-}
-
-// ==========================================
-// UPDATE AVAILABLE WEIGHT TEXT
-// ==========================================
-
-function updateAllocationRowAvailability(row) {
-    if (!row) return;
-
-    const batchId = row.querySelector(
-        ".material-batch-id"
-    ).value;
-
-    const info = row.querySelector(".batch-availability");
-
-    if (!batchId) {
-        info.textContent =
-            "Search and select a sorting batch.";
-        return;
-    }
-
-    const batch = productionMaterialBatches.find(
-        item => item.id === batchId
-    );
-
-    if (!batch) {
-        info.textContent = "Batch information unavailable.";
-        return;
-    }
-
-    info.textContent =
-        `Recoverable material remaining: ${
-            getAvailableBatchWeight(batchId).toFixed(2)
-        } kg`;
-}
-
-// ==========================================
-// REFRESH ALLOCATION ROWS
-// ==========================================
-
-function refreshMaterialAllocationRows() {
-    const container = document.getElementById(
-        "materialAllocationContainer"
-    );
-
-    if (!container) return;
-
-    const rows = container.querySelectorAll(
-        ".material-allocation-row"
-    );
-
-    rows.forEach(row => {
-        updateAllocationRowAvailability(row);
-    });
-
-    updateAllocationTotals();
-}
-
-// ==========================================
-// COLLECT ALLOCATIONS FROM FORM
-// ==========================================
-
-function getMaterialAllocations() {
-    const rows = document.querySelectorAll(
-        "#materialAllocationContainer .material-allocation-row"
-    );
-
-    const allocations = [];
-
-    rows.forEach(row => {
-        const batchId = row.querySelector(
-            ".material-batch-id"
-        ).value;
-
-        const weightInput = row.querySelector(
-            ".material-batch-weight"
-        );
-
-        const weight = Number(weightInput.value);
-
-        if (
-            batchId &&
-            weightInput.value !== "" &&
-            Number.isFinite(weight) &&
-            weight > 0
-        ) {
-            allocations.push({
-                sorting_record_id: batchId,
-                textile_used_kg: weight
-            });
-        }
-    });
-
-    return allocations;
-}
-
-// ==========================================
-// VALIDATE AND UPDATE ALLOCATION TOTALS
-// ==========================================
-
-function updateAllocationTotals() {
-    const totalElement = document.getElementById(
-        "allocatedMaterialTotal"
-    );
-
-    const requiredElement = document.getElementById(
-        "requiredMaterialTotal"
-    );
-
-    const message = document.getElementById(
-        "allocationValidationMessage"
-    );
-
-    if (!totalElement || !requiredElement || !message) {
-        return false;
-    }
-
-    const required = Number(
-        document.getElementById("materialUsed").value || 0
-    );
-
-    const allocations = getMaterialAllocations();
-
-    const total = allocations.reduce(
-        (sum, item) => sum + item.textile_used_kg,
-        0
-    );
-
-    totalElement.textContent = total.toFixed(2) + " kg";
-    requiredElement.textContent = required.toFixed(2) + " kg";
-
-    let valid = true;
-    let messageText = "";
-
-    // Group repeated allocations from the same batch.
-    const grouped = {};
-
-    allocations.forEach(item => {
-        grouped[item.sorting_record_id] =
-            (grouped[item.sorting_record_id] || 0) +
-            item.textile_used_kg;
-    });
-
-    for (const [batchId, allocated] of Object.entries(grouped)) {
-        const available = getAvailableBatchWeight(batchId);
-
-        if (allocated > available + 0.000001) {
-            valid = false;
-
-            messageText =
-                "Allocated weight exceeds available recoverable material in a batch.";
-
-            break;
-        }
-    }
-
-    if (valid && allocations.length === 0) {
-        valid = false;
-
-        messageText =
-            "Please select at least one sorting batch and enter its material weight.";
-    }
-
-    if (valid && Math.abs(total - required) > 0.000001) {
-        valid = false;
-
-        messageText =
-            "Total allocated material must exactly match Textile Material Used.";
-    }
-
-    if (valid) {
-        message.className = "mt-2 small text-success";
-        message.textContent = "Material allocation is valid.";
-    } else {
-        message.className = "mt-2 small text-danger";
-        message.textContent = messageText;
-    }
-
-    return valid;
-}
-
 // ==========================================
 // UPDATE SUMMARY CARDS
 // ==========================================
@@ -1101,40 +477,18 @@ async function saveProductionRecord(event) {
                 Your login session could not be verified. Please log in again.
             </div>
         `;
-
         return;
     }
 
-    const productName =
-        document.getElementById("productName").value.trim();
-
-    const productCategory =
-        document.getElementById("productCategory").value.trim();
-
-    const productionDate =
-        document.getElementById("productionDate").value;
-
-    const quantityProduced = Number(
-        document.getElementById("quantityProduced").value
-    );
-
-    const materialUsed = Number(
-        document.getElementById("materialUsed").value
-    );
-
-    const workersInvolved = Number(
-        document.getElementById("workersInvolved").value || 0
-    );
-
-    const productionCost = Number(
-        document.getElementById("productionCost").value || 0
-    );
-
-    const status =
-        document.getElementById("productionStatus").value;
-
-    const remarks =
-        document.getElementById("productionRemarks").value.trim();
+    const productName = document.getElementById("productName").value.trim();
+    const productCategory = document.getElementById("productCategory").value.trim();
+    const productionDate = document.getElementById("productionDate").value;
+    const quantityProduced = Number(document.getElementById("quantityProduced").value);
+    const materialUsed = Number(document.getElementById("materialUsed").value);
+    const workersInvolved = Number(document.getElementById("workersInvolved").value || 0);
+    const productionCost = Number(document.getElementById("productionCost").value || 0);
+    const status = document.getElementById("productionStatus").value;
+    const remarks = document.getElementById("productionRemarks").value.trim();
 
     if (
         !productionDate ||
@@ -1155,36 +509,15 @@ async function saveProductionRecord(event) {
                 Please complete all required fields with valid values.
             </div>
         `;
-
         return;
     }
-
-    if (!updateAllocationTotals()) {
-        message.innerHTML = `
-            <div class="alert alert-danger">
-                Please correct the material batch allocation before saving.
-            </div>
-        `;
-
-        return;
-    }
-
-    const allocations = getMaterialAllocations();
 
     saveButton.disabled = true;
-
-    saveButton.textContent =
-        editingProductionId ? "Updating..." : "Saving...";
-
+    saveButton.textContent = editingProductionId ? "Updating..." : "Saving...";
     message.innerHTML = "";
 
-    let newProductionId = null;
-    let oldAllocations = [];
-    let oldProductionRecord = null;
-    let productionWasUpdated = false;
-
     try {
-        // Find existing product.
+        // Find an existing product by name.
         const { data: existingProducts, error: searchError } =
             await supabaseClient
                 .from("products")
@@ -1212,7 +545,6 @@ async function saveProductionRecord(event) {
                     .single();
 
             if (productError) throw productError;
-
             productId = newProduct.id;
         }
 
@@ -1229,158 +561,35 @@ async function saveProductionRecord(event) {
             updated_at: new Date().toISOString()
         };
 
-        let productionId = editingProductionId;
-
         if (editingProductionId) {
-            // Keep the old record and allocations for recovery.
-            const { data: oldRecord, error: oldRecordError } =
-                await supabaseClient
-                    .from("production_records")
-                    .select("*")
-                    .eq("id", editingProductionId)
-                    .single();
-
-            if (oldRecordError) throw oldRecordError;
-
-            oldProductionRecord = oldRecord;
-
-            const { data: oldUsage, error: oldUsageError } =
-                await supabaseClient
-                    .from("production_material_usage")
-                    .select("sorting_record_id,textile_used_kg")
-                    .eq("production_record_id", editingProductionId);
-
-            if (oldUsageError) throw oldUsageError;
-
-            oldAllocations = oldUsage || [];
-
-            const { error: updateError } =
-                await supabaseClient
-                    .from("production_records")
-                    .update(record)
-                    .eq("id", editingProductionId);
+            const { error: updateError } = await supabaseClient
+                .from("production_records")
+                .update(record)
+                .eq("id", editingProductionId);
 
             if (updateError) throw updateError;
-
-            productionWasUpdated = true;
-
-            const { error: deleteUsageError } =
-                await supabaseClient
-                    .from("production_material_usage")
-                    .delete()
-                    .eq("production_record_id", editingProductionId);
-
-            if (deleteUsageError) throw deleteUsageError;
 
         } else {
             record.created_by = currentUser.id;
 
-            const { data: newRecord, error: insertError } =
-                await supabaseClient
-                    .from("production_records")
-                    .insert([record])
-                    .select("id")
-                    .single();
+            const { error: insertError } = await supabaseClient
+                .from("production_records")
+                .insert([record]);
 
             if (insertError) throw insertError;
-
-            productionId = newRecord.id;
-            newProductionId = newRecord.id;
         }
-
-        // Save new batch allocations.
-        const usageRows = allocations.map(item => ({
-            production_record_id: productionId,
-            sorting_record_id: item.sorting_record_id,
-            textile_used_kg: item.textile_used_kg,
-            created_by: currentUser.id
-        }));
-
-        const { error: usageInsertError } =
-            await supabaseClient
-                .from("production_material_usage")
-                .insert(usageRows);
-
-        if (usageInsertError) throw usageInsertError;
 
         message.innerHTML = `
             <div class="alert alert-success">
-                Production record ${editingProductionId ? "updated" : "saved"}
-                successfully!
+                Production record ${editingProductionId ? "updated" : "saved"} successfully!
             </div>
         `;
 
         resetProductionForm();
-
         await loadProductionRecords();
-        await loadProductionMaterialBatches();
 
     } catch (error) {
         console.error("Production save error:", error);
-
-        // Best-effort recovery of previous edit data.
-        if (editingProductionId && productionWasUpdated) {
-            try {
-                await supabaseClient
-                    .from("production_records")
-                    .update({
-                        production_date: oldProductionRecord.production_date,
-                        product_id: oldProductionRecord.product_id,
-                        quantity_produced: oldProductionRecord.quantity_produced,
-                        textile_material_kg: oldProductionRecord.textile_material_kg,
-                        workers_involved: oldProductionRecord.workers_involved,
-                        production_cost: oldProductionRecord.production_cost,
-                        status: oldProductionRecord.status,
-                        remarks: oldProductionRecord.remarks
-                    })
-                    .eq("id", editingProductionId);
-
-                await supabaseClient
-                    .from("production_material_usage")
-                    .delete()
-                    .eq("production_record_id", editingProductionId);
-
-                if (oldAllocations.length > 0) {
-                    const restoreRows = oldAllocations.map(item => ({
-                        production_record_id: editingProductionId,
-                        sorting_record_id: item.sorting_record_id,
-                        textile_used_kg: item.textile_used_kg,
-                        created_by: currentUser.id
-                    }));
-
-                    const { error: restoreError } =
-                        await supabaseClient
-                            .from("production_material_usage")
-                            .insert(restoreRows);
-
-                    if (restoreError) throw restoreError;
-                }
-
-            } catch (restoreError) {
-                console.error(
-                    "Production recovery error:",
-                    restoreError
-                );
-            }
-        }
-
-        // Clean up a newly created record if allocation insert failed.
-        if (newProductionId) {
-            try {
-                await supabaseClient
-                    .from("production_material_usage")
-                    .delete()
-                    .eq("production_record_id", newProductionId);
-
-                await supabaseClient
-                    .from("production_records")
-                    .delete()
-                    .eq("id", newProductionId);
-
-            } catch (cleanupError) {
-                console.error("Production cleanup error:", cleanupError);
-            }
-        }
 
         message.innerHTML = `
             <div class="alert alert-danger">
@@ -1388,13 +597,8 @@ async function saveProductionRecord(event) {
                 ${escapeProductionHTML(error.message)}
             </div>
         `;
-
-        await loadProductionRecords();
-        await loadProductionMaterialBatches();
-
     } finally {
         saveButton.disabled = false;
-
         saveButton.textContent = editingProductionId
             ? "Update Production Record"
             : "Save Production Record";
@@ -1448,51 +652,10 @@ async function editProductionRecord(id) {
     document.getElementById("cancelEditButton").style.display =
         "inline-block";
 
-    try {
-        const { data, error } = await supabaseClient
-            .from("production_material_usage")
-            .select("sorting_record_id,textile_used_kg")
-            .eq("production_record_id", id);
-
-        if (error) throw error;
-
-        editingMaterialAllocations = data || [];
-
-        const container = document.getElementById(
-            "materialAllocationContainer"
-        );
-
-        container.innerHTML = "";
-
-        if (editingMaterialAllocations.length > 0) {
-            editingMaterialAllocations.forEach(item => {
-                addMaterialAllocationRow(
-                    item.sorting_record_id,
-                    item.textile_used_kg
-                );
-            });
-        } else {
-            addMaterialAllocationRow();
-        }
-
-        updateAllocationTotals();
-
-    } catch (error) {
-        console.error("Material allocation loading error:", error);
-
-        document.getElementById("productionMessage").innerHTML = `
-            <div class="alert alert-danger">
-                Unable to load existing material allocations:
-                ${escapeProductionHTML(error.message)}
-            </div>
-        `;
-    }
-
     document.getElementById("productionForm").scrollIntoView({
         behavior: "smooth"
     });
 }
-
 // ==========================================
 // DELETE PRODUCTION RECORD
 // ==========================================
@@ -1504,12 +667,14 @@ async function deleteProductionRecord(id) {
     }
 
     const confirmed = confirm(
-        "Are you sure you want to delete this production record and its material allocations?"
+        "Are you sure you want to delete this production record?"
     );
 
     if (!confirmed) return;
 
     try {
+        // Remove any legacy allocation rows created before this section
+        // was removed, so existing foreign-key constraints do not block deletion.
         const { error: usageError } = await supabaseClient
             .from("production_material_usage")
             .delete()
@@ -1527,7 +692,6 @@ async function deleteProductionRecord(id) {
         alert("Production record deleted successfully.");
 
         await loadProductionRecords();
-        await loadProductionMaterialBatches();
 
     } catch (error) {
         console.error("Delete error:", error);
@@ -1600,7 +764,6 @@ function clearProductionFilters() {
 
 function resetProductionForm() {
     editingProductionId = null;
-    editingMaterialAllocations = [];
 
     const form = document.getElementById("productionForm");
 
@@ -1622,17 +785,6 @@ function resetProductionForm() {
         "none";
 
     document.getElementById("productionMessage").innerHTML = "";
-
-    const container = document.getElementById(
-        "materialAllocationContainer"
-    );
-
-    if (container) {
-        container.innerHTML = "";
-        addMaterialAllocationRow();
-    }
-
-    updateAllocationTotals();
 }
 
 // ==========================================
